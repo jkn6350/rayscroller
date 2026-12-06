@@ -10,19 +10,53 @@
 #define WINDOW_HEIGHT 600
 #define WINDOW_NAME "rayscroller"
 
+void render();
+void getPlayerInput();
+void updatePlayer(float dt);
+void updateEnemies(float dt);
+void updateBullets(float dt);
+void collidePlayerWithEnemies();
+void collideBulletsWithEnemies();
+void spawnBullet();
+void spawnEnemies();
+
+
+bool game_over = false;
+size_t score = 0;
+
+#define LIFE_CAP 10
+
+size_t life = LIFE_CAP;
+
 typedef struct Player {
     float pos_x;
     float pos_y;
     float velocity_x;
     float velocity_y;
+    bool shooting;
 } Player;
 
 const int player_width = 50;
 const int player_height = 50;
 const float player_speed = 200.0f;
-bool game_over = false;
 
-Player player = (Player){(WINDOW_WIDTH - player_width) / 2, (WINDOW_HEIGHT - player_height) / 2, 0, 0};
+Player player = (Player){(WINDOW_WIDTH - player_width) / 2, (WINDOW_HEIGHT - player_height) / 2, 0, 0, 0};
+
+typedef struct Bullet {
+    float pos_x;
+    float pos_y;
+    float velocity;
+    bool alive;
+} Bullet;
+
+#define BULLET_CAP 100
+#define FIRE_RATE 0.3f
+#define BULLET_SPEED 500.0f
+
+const int bullet_width = 10;
+const int bullet_height  = 10;
+
+Bullet bullets[BULLET_CAP] = {0};
 
 #define ENEMIES_CAP 10
 #define ENEMY_SPAWN_POSITIONS_NUM 10
@@ -55,23 +89,67 @@ const float enemy_speed = 100.0f;
 const int enemy_width = 30;
 const int enemy_height = 30;
 
+int main(void)
+{
+    SetConfigFlags(FLAG_WINDOW_HIGHDPI);
+    InitWindow(WINDOW_WIDTH, WINDOW_HEIGHT, WINDOW_NAME);
+    SetRandomSeed(time(NULL));
+    while(!WindowShouldClose())
+    { 
+        if (!game_over)
+        {
+            spawnEnemies();
+            updateEnemies(GetFrameTime());
+            getPlayerInput();
+            updatePlayer(GetFrameTime());
+            collidePlayerWithEnemies();
+            updateBullets(GetFrameTime());
+            collideBulletsWithEnemies();
+        }
+        render();
+    }
+    
+    return 0;
+}
+
 void render()
 {
     BeginDrawing();
         ClearBackground(RAYWHITE);
         DrawRectangle(player.pos_x, player.pos_y, player_width, player_height, DARKGREEN);
+
+        const char* score_txt = TextFormat("Score: %lu", score);
+        DrawText(score_txt, 10, 10, 20, BLUE);
+        const char* life_txt = TextFormat("Life: %lu", life);
+        DrawText(life_txt, 10, 40, 20, MAROON);
+        
         for (size_t i = 0; i < ENEMIES_CAP; i++)
         {
             Enemy* enemy = &enemies[i];
             if (enemy->alive)
             {
-                DrawRectangle(enemy->pos_x, enemy->pos_y, enemy_width, enemy_height, BLACK);
+                DrawRectangle(enemy->pos_x, enemy->pos_y, enemy_width, enemy_height, RED);
             }
         }
+        for (size_t i = 0; i < ENEMIES_CAP; i++)
+        {
+            Bullet* bullet = &bullets[i];
+            if (bullet->alive)
+            {
+                DrawRectangle(bullet->pos_x, bullet->pos_y, bullet_width, bullet_height, BLACK);
+            }
+        }
+        
+        if (game_over)
+        {
+            int text_size = MeasureText("GAME OVER", 50);
+            DrawText("GAME OVER", WINDOW_HEIGHT / 2 - 25, WINDOW_WIDTH / 2 - text_size / 2, 50, PURPLE);
+        }
+        
     EndDrawing();
 }
 
-void updatePlayer(float dt)
+void getPlayerInput()
 {
     if (IsKeyDown(KEY_A)) player.velocity_x = -1;
     else if (IsKeyDown(KEY_D)) player.velocity_x = 1;
@@ -81,6 +159,12 @@ void updatePlayer(float dt)
     else if (IsKeyDown(KEY_S)) player.velocity_y = 1;
     else player.velocity_y = 0;
 
+    if (IsKeyDown(KEY_SPACE)) player.shooting = true;
+    else player.shooting = false;
+}
+
+void updatePlayer(float dt)
+{
     float player_npos_x = player.pos_x + player.velocity_x * player_speed * dt;
     if (player_npos_x < WINDOW_WIDTH - player_width && player_npos_x > 0)
         player.pos_x = player_npos_x;
@@ -88,6 +172,10 @@ void updatePlayer(float dt)
     float player_npos_y = player.pos_y + player.velocity_y * player_speed * dt;
     if (player_npos_y < WINDOW_HEIGHT - player_height && player_npos_y > 0)
         player.pos_y = player_npos_y;
+
+    if (player.shooting)
+        spawnBullet();
+        
 }
 
 void collidePlayerWithEnemies()
@@ -103,6 +191,65 @@ void collidePlayerWithEnemies()
                 game_over = true;
         }
     } 
+}
+
+void spawnBullet()
+{
+    static double last_shot = 0.0f;
+    if (GetTime() - last_shot > FIRE_RATE)
+    {
+        Bullet* new_bullet = NULL;
+        for (size_t i = 0; i < BULLET_CAP; i++)
+        {
+            new_bullet = &bullets[i];
+            if (!new_bullet->alive)
+                break;
+        }
+    
+        new_bullet->pos_x = player.pos_x + player_width;
+        new_bullet->pos_y = player.pos_y + player_height / 2 - bullet_height / 2;
+        new_bullet->alive = true;
+        last_shot = GetTime();
+    }
+}
+
+void updateBullets(float dt)
+{
+    for (size_t i = 0; i < BULLET_CAP; i++)
+    {
+        Bullet* bullet = &bullets[i];
+        if (bullet->alive)
+        {
+            bullet->pos_x += BULLET_SPEED * dt;
+
+            if (bullet->pos_x > WINDOW_WIDTH)
+                *bullet = (Bullet){0};
+        }
+    } 
+}
+
+void collideBulletsWithEnemies()
+{
+    for (size_t bullet_idx = 0; bullet_idx < BULLET_CAP; bullet_idx++)
+    {
+        Bullet* bullet = &bullets[bullet_idx];
+        if (!bullet->alive) continue;
+        
+        Rectangle bullet_rect = (Rectangle){bullet->pos_x, bullet->pos_y, bullet_width, bullet_height};
+        for (size_t enemy_idx = 0; enemy_idx < ENEMIES_CAP; enemy_idx++)
+        {
+            Enemy* enemy = &enemies[enemy_idx];
+            if (!enemy->alive) continue;
+            
+            Rectangle enemy_rect = (Rectangle){enemy->pos_x, enemy->pos_y, enemy_width, enemy_height};
+            if (CheckCollisionRecs(bullet_rect, enemy_rect))
+            {
+                *enemy = (Enemy){0};
+                *bullet = (Bullet){0};
+                score += 1;
+            }
+        }
+    }
 }
 
 void spawnEnemies()
@@ -142,26 +289,11 @@ void updateEnemies(float dt)
         if (enemy->alive)
         {
             enemy->pos_x -= enemy_speed * dt;
+            if (enemy->pos_x < 0)
+            {
+                *enemy = (Enemy){0}; 
+                life--;
+            }
         }
     } 
-}
-
-int main(void)
-{
-    SetConfigFlags(FLAG_WINDOW_HIGHDPI);
-    InitWindow(WINDOW_WIDTH, WINDOW_HEIGHT, WINDOW_NAME);
-    SetRandomSeed(time(NULL));
-    while(!WindowShouldClose())
-    { 
-        if (!game_over)
-        {
-            spawnEnemies();
-            updateEnemies(GetFrameTime());
-            updatePlayer(GetFrameTime());
-            collidePlayerWithEnemies();
-            render();
-        }
-    }
-    
-    return 0;
 }
