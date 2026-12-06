@@ -25,6 +25,7 @@ void spawnEnemies();
 
 bool game_over = false;
 bool reset_game = false;
+bool pause = false;
 size_t score = 0;
 
 #define LIFE_CAP 10
@@ -104,7 +105,7 @@ int main(void)
     while(!WindowShouldClose())
     {
         getPlayerInput();
-        if (!game_over)
+        if (!game_over && !pause)
         {
             spawnEnemies();
             updateEnemies(GetFrameTime());
@@ -113,7 +114,7 @@ int main(void)
             updateBullets(GetFrameTime());
             collideBulletsWithEnemies();
         }
-        else if (reset_game) resetGame();
+        else if (reset_game && !pause) resetGame();
         render();
     }
 
@@ -194,6 +195,8 @@ void getPlayerInput()
     else player.shooting = false;
 
     if (IsKeyPressed(KEY_R) && game_over) reset_game = true;
+
+    if (IsKeyPressed(KEY_P) && !game_over) pause = !pause;
 }
 
 void updatePlayer(float dt)
